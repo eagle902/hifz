@@ -147,6 +147,7 @@ details summary{cursor:pointer;font-weight:600}
 .lpart{margin:16px 0 0;font-weight:700;color:var(--muted)}
 .lseg{display:flex;gap:4px;justify-content:center;margin-top:6px}.lseg .btn{flex:1;min-width:0;padding-inline:6px}.lseg .btn[aria-pressed="true"]{background:var(--lapis);color:#fff}
 .lrng{margin:6px 0 0;text-align:center;color:var(--muted)}
+.lsrc{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .lin{width:90px;font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 /* home */
 .brandhero{text-align:center;margin-top:22px}
@@ -454,7 +455,19 @@ function renderHome(){const last=pref("hifz-deck");
 const au=document.getElementById("au");let LS={loop:false,sp:0,last:null,mode:"sec",rng:null,msg:""};const QO=["الأول","الثاني","الثالث","الرابع"];const SPEEDS=[1,0.85,0.75,1.15,1.25];
 const fmtT=t=>{t=Math.max(0,t|0);return Math.floor(t/60)+":"+String(t%60).padStart(2,"0")};
 let LST=null,LDECK=null,LFILES=null;
-function lFiles(d){return d.listen.files||[{file:d.listen.file,from:1,to:d.listen.starts.length}]}
+/* audio picked from the phone, kept in IndexedDB */
+const LBLOB={},LBNAME={};
+function idb(){return new Promise((ok,no)=>{const r=indexedDB.open("hifz-audio",1);r.onupgradeneeded=()=>r.result.createObjectStore("files");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+async function idbPut(k,v){const db=await idb();return new Promise((ok,no)=>{const t=db.transaction("files","readwrite");v===null?t.objectStore("files").delete(k):t.objectStore("files").put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}
+async function idbAll(){const db=await idb();return new Promise((ok,no)=>{const t=db.transaction("files"),st=t.objectStore("files"),out={};const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(c){out[c.key]=c.value;c.continue()}else ok(out)};r.onerror=()=>no(r.error)})}
+function lReset(){LST=null;LDECK=null;au.pause();au.dataset.deck="";au.dataset.src="";au.removeAttribute("src");au.load()}
+function lSetBlob(id,rec){if(LBLOB[id])URL.revokeObjectURL(LBLOB[id]);if(rec){LBLOB[id]=URL.createObjectURL(rec.blob);LBNAME[id]=rec.name}else{delete LBLOB[id];delete LBNAME[id]}}
+async function lPick(file){if(!file)return;LS.msg="⏳ يُحفظ الملف في التطبيق…";lUpd();
+ try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});const rec={blob:file,name:file.name};await idbPut(D.id,rec);lSetBlob(D.id,rec);lReset();LS.msg="✓ سيُشغَّل من هاتفك: "+file.name}
+ catch(e){LS.msg="تعذّر حفظ الملف: "+(e&&e.message||e)}renderListen()}
+idbAll().then(all=>{Object.keys(all).forEach(k=>lSetBlob(k,all[k]));if(Object.keys(all).length){if(au.dataset.deck&&LBLOB[au.dataset.deck]&&au.paused)lReset();if(D&&UI.view==="listen")render()}}).catch(()=>{});
+au.addEventListener("error",()=>{if(!au.getAttribute("src"))return;LS.msg=LBLOB[au.dataset.deck]?"تعذّر تشغيل الملف المختار. اختر ملف السورة الصحيح.":"لم يُعثر على ملف الصوت على الموقع. اضغط «📂 من هاتفي» واختر ملف السورة.";lUpd()});
+function lFiles(d){if(LBLOB[d.id])return [{file:LBLOB[d.id],from:1,to:d.listen.starts.length}];return d.listen.files||[{file:d.listen.file,from:1,to:d.listen.starts.length}]}
 function lStarts(){const L=D.listen;let f={};try{f=JSON.parse(pref("listen-fix2-"+D.id)||"{}")}catch(e){}return L.starts.map((t,i)=>f[i+1]!=null?f[i+1]:t)}
 const lFileOf=v=>LFILES.findIndex(x=>v>=x.from&&v<=x.to);
 function lLoad(fi,t,play){const F=LFILES[fi];au.dataset.deck=D.id;au.dataset.fi=fi;if(au.dataset.src!==F.file){au.dataset.src=F.file;au.src=F.file;au.playbackRate=SPEEDS[LS.sp];au.addEventListener("loadedmetadata",()=>{au.currentTime=t||0},{once:true})}else au.currentTime=t||0;if(play)au.play().catch(()=>{})}
@@ -483,8 +496,8 @@ function renderListen(){lEnsure();const L=D.listen;try{document.documentElement.
   (s.scenes||[]).forEach(x=>{if(!rows.some(r=>r.v===x.from))rows.push({v:x.from,h:'<span class="ql">'+x.icon+'</span><span class="op2">'+esc(x.title)+' ('+(x.from===x.to?AR(x.from):AR(x.from)+'–'+AR(x.to))+')</span>'})});
   rows.sort((a,b)=>a.v-b.v).forEach(r=>h+='<button class="lrow" data-act="lgo" data-v="'+r.v+'">'+r.h+'<span class="tm">'+fmtT(LST[r.v-1])+'</span></button>');h+='</div>'});
  h+='<div class="row" style="margin:14px 0"><span>اذهب إلى الآية</span><input id="lvin" type="number" min="1" inputmode="numeric" class="lin"><button class="btn" data-act="lvgo">▶</button></div>';
- h+='<p class="small muted">اختر المدى أعلاه: '+UN()+' وحدها، أو الحزب، أو الربع، أو «متواصل» إلى آخر السورة'+(LFILES.length>1?' (وينتقل وحده إلى الجزء التالي)':'')+'. ثم اضغط أيّ '+UN()+' أو باب فيبدأ منه، ومع «🔁 كرّر» يعيد المدى نفسه. ويستمرّ الصوت وأنت تتنقّل في التطبيق. إن بدأ موضعٌ مبكّرًا أو متأخّرًا: اضغطه، وانتظر بداية الآية، ثم «📍 البداية هنا». التلاوة: '+esc(L.reciter)+'.</p>';
- $("#main").innerHTML=h;const bar=$("#lbar");bar.onclick=e=>{const r=bar.getBoundingClientRect();const f=(r.right-e.clientX)/r.width;if(au.duration){au.currentTime=f*au.duration;LS.rng=lRange(lVerse(au.currentTime));LS.msg=""}};lUpd()}
+ h+='<div class="lsrc"><span>🎵 الصوت: '+(LBLOB[D.id]?'من هاتفك · <span class="muted">'+esc(LBNAME[D.id])+'</span>':'من الموقع')+'</span><span><button class="btn" data-act="lpick">📂 من هاتفي</button>'+(LBLOB[D.id]?' <button class="btn" data-act="lunpick">↩︎ من الموقع</button>':'')+'</span><input type="file" id="lfile" accept="audio/*,.mp3,.m4a,.mp4" hidden></div>';h+='<p class="small muted">اختر المدى أعلاه: '+UN()+' وحدها، أو الحزب، أو الربع، أو «متواصل» إلى آخر السورة'+(LFILES.length>1?' (وينتقل وحده إلى الجزء التالي)':'')+'. ثم اضغط أيّ '+UN()+' أو باب فيبدأ منه، ومع «🔁 كرّر» يعيد المدى نفسه. ويستمرّ الصوت وأنت تتنقّل في التطبيق. إن بدأ موضعٌ مبكّرًا أو متأخّرًا: اضغطه، وانتظر بداية الآية، ثم «📍 البداية هنا». التلاوة: '+esc(L.reciter)+'.</p>';
+ $("#main").innerHTML=h;const lf=$("#lfile");if(lf)lf.onchange=()=>lPick(lf.files[0]);const bar=$("#lbar");bar.onclick=e=>{const r=bar.getBoundingClientRect();const f=(r.right-e.clientX)/r.width;if(au.duration){au.currentTime=f*au.duration;LS.rng=lRange(lVerse(au.currentTime));LS.msg=""}};lUpd()}
 function RUBQ(d){const m=(d.label||"").match(/الحزب (\S+) · الربع (\S+)/);return m?'الحزب '+m[1]+' · الربع '+m[2]:'🚪'}
 function lUpd(){if(!D||!D.listen||au.dataset.deck!==D.id||!$("#lSec"))return;const t=au.currentTime||0,{v,i,s}=lSec();
  $("#lSec").textContent=s?s.icon+" "+SN(s):"";$("#lV").textContent="الآية "+AR(v)+(LFILES.length>1?" · الجزء "+AR(curFi()+1):"");$("#lT").textContent=fmtT(t)+" / "+fmtT(au.duration||0);
@@ -499,7 +512,7 @@ au.addEventListener("play",lUpd);au.addEventListener("pause",lUpd);
 function listenAct(a,b){if(a==="lgo")lGo(+b.dataset.v);else if(a==="lplay"){if(au.paused){LS.msg="";const v=lVerse(au.currentTime||0);if(!LS.rng||v<LS.rng.from||v>LS.rng.to)LS.rng=lRange(v);au.play().catch(()=>{})}else au.pause()}
  else if(a==="lback")au.currentTime=Math.max(0,au.currentTime-10);else if(a==="lfwd")au.currentTime+=10;
  else if(a==="lprev"){const v=lVerse(au.currentTime);lGo(au.currentTime-LST[v-1]>2?v:v-1)}else if(a==="lnext")lGo(lVerse(au.currentTime)+1);
- else if(a==="lloop")LS.loop=!LS.loop;else if(a==="lmode"){LS.mode=b.dataset.m;pref("listen-mode-"+D.id,LS.mode);if(LS.mode==="all")LS.loop=false;LS.rng=lRange(lVerse(au.currentTime||0));LS.msg="";renderListen();return true}else if(a==="lspeed"){LS.sp=(LS.sp+1)%SPEEDS.length;au.playbackRate=SPEEDS[LS.sp]}
+ else if(a==="lpick"){const lf=$("#lfile");if(lf)lf.click();return true}else if(a==="lunpick"){idbPut(D.id,null).catch(()=>{});lSetBlob(D.id,null);lReset();LS.msg="✓ سيُشغَّل من الموقع.";renderListen();return true}else if(a==="lloop")LS.loop=!LS.loop;else if(a==="lmode"){LS.mode=b.dataset.m;pref("listen-mode-"+D.id,LS.mode);if(LS.mode==="all")LS.loop=false;LS.rng=lRange(lVerse(au.currentTime||0));LS.msg="";renderListen();return true}else if(a==="lspeed"){LS.sp=(LS.sp+1)%SPEEDS.length;au.playbackRate=SPEEDS[LS.sp]}
  else if(a==="lvgo"){const v=+($("#lvin")||{}).value;if(v)lGo(v)}
  else if(a==="lfix"){const v=LS.last||lVerse(au.currentTime);let f={};try{f=JSON.parse(pref("listen-fix2-"+D.id)||"{}")}catch(e){}f[v]=Math.max(0,au.currentTime-0.3);pref("listen-fix2-"+D.id,JSON.stringify(f));LST[v-1]=f[v];renderListen();const fb=$("#lFix");if(fb){fb.textContent="✓ حُفظت بداية الآية "+AR(v);setTimeout(()=>{if($("#lFix"))$("#lFix").textContent="📍 البداية هنا"},2000)}return true}
  return false}
@@ -509,7 +522,7 @@ function render(){header();{const lb=document.querySelector('header [data-act="l
 document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b||b.disabled)return;const a=b.dataset.act,z=UI.quiz;
   if(a==="home"){UI.view="home"}
   else if(a==="listen"){UI.view="listen"}
-  else if(a[0]==="l"&&["lgo","lplay","lback","lfwd","lprev","lnext","lloop","lspeed","lvgo","lfix","lmode"].includes(a)){if(listenAct(a,b))return;if(a==="lloop"||a==="lspeed"){render();return}lUpd();return}
+  else if(a[0]==="l"&&["lgo","lplay","lback","lfwd","lprev","lnext","lloop","lspeed","lvgo","lfix","lmode","lpick","lunpick"].includes(a)){if(listenAct(a,b))return;if(a==="lloop"||a==="lspeed"){render();return}lUpd();return}
   else if(a==="deck"){useDeck(b.dataset.id);UI.view=(S.introSeen&&!D.meta.doorsOnly)?"card":"intro";UI.bub=null;UI.open={};UI.hide=true}
   else if(a==="intro"){UI.view="intro"}
   else if(a==="hideToggle"){UI.hide=UI.hide===false;UI.open={}}
