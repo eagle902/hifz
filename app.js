@@ -177,12 +177,33 @@ function itemState(day, item, idx, now) {
   return firstFuture === idx ? "next" : "";
 }
 
+function altHTML(alt) {
+  return `<details class="meal alt"><summary>🔀 ${esc(alt.title)}</summary>
+    <ul class="timeline">${alt.steps.map(([t, title, note, q]) => `<li class="tl-item"><div class="tl-time">${t}</div><div>
+      <div class="tl-title">${esc(title)}</div>${note ? `<div class="tl-note">${esc(note)}</div>` : ""}
+      ${q ? `<div class="tl-actions"><a class="btn small ghost" href="geo:0,0?q=${encodeURIComponent(q)}">📍 Map</a></div>` : ""}</div></li>`).join("")}</ul></details>`;
+}
+
+function guideHTML(g) {
+  return `<details class="meal"><summary>🧭 ${esc(g.title)}</summary>
+    <ol class="guide">${g.steps.map(([t, n]) => `<li><b>${esc(t)}</b><div class="muted small">${esc(n)}</div></li>`).join("")}</ol>
+    ${g.tips ? `<ul class="guide-tips">${g.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</details>`;
+}
+
+function mealHTML(opts) {
+  return `<details class="meal"><summary>🍽️ Suggestions (${opts.length})</summary>${opts.map((o) => `
+    <div class="meal-opt"><div><b>${esc(o.name)}</b><div class="muted small">${esc(o.note)}</div></div>
+    <a class="btn small ghost" href="geo:0,0?q=${encodeURIComponent(o.q)}">📍</a></div>`).join("")}
+    <div class="muted small">Halal: look for an AVS / Achahada certificate at the door.</div></details>`;
+}
+
 function timelineHTML(day, now) {
   return `<ul class="timeline">${day.items.map((it, i) => {
     const st = itemState(day, it, i, now);
     const docBtn = it.doc && docsFor(it.doc).length
       ? `<button class="btn small gold" data-open-cat="${it.doc}">${catOf(it.doc).icon} Show ${esc(catOf(it.doc).label)}</button>` : "";
-    const actions = [docBtn, it.place ? mapLinks(it.place) : ""].join("");
+    const linkBtn = it.link ? `<a class="btn small ghost" href="${esc(it.link.url)}" target="_blank" rel="noopener">🔗 ${esc(it.link.label)}</a>` : "";
+    const actions = [docBtn, linkBtn, it.place ? mapLinks(it.place) : ""].join("");
     return `<li class="tl-item ${st}">
       <div class="tl-time">${it.time}</div>
       <div>
@@ -190,6 +211,8 @@ function timelineHTML(day, now) {
         <div class="tl-title">${esc(it.title)}</div>
         ${it.note ? `<div class="tl-note">${esc(it.note)}</div>` : ""}
         ${actions ? `<div class="tl-actions">${actions}</div>` : ""}
+        ${it.guide && typeof GUIDES !== "undefined" && GUIDES[it.guide] ? guideHTML(GUIDES[it.guide]) : ""}
+        ${it.meal && MEALS[it.meal] ? mealHTML(MEALS[it.meal]) : ""}
       </div></li>`;
   }).join("")}</ul>`;
 }
@@ -223,7 +246,7 @@ async function renderToday(fromRoute = false) {
     html += `<div class="card hero"><div class="muted">Day ${idx + 1} of ${DAYS.length} · ${dayLabel(day.date, { weekday: "long", day: "numeric", month: "long" })}</div>
       <div class="big">${esc(day.title)}</div><div id="today-wx" class="muted"></div></div>`;
     html += sunCard(day.date);
-    html += `<div class="card">${timelineHTML(day, now)}</div>`;
+    html += `<div class="card">${timelineHTML(day, now)}${day.alt ? altHTML(day.alt) : ""}</div>`;
   } else {
     html += `<div class="card hero"><div class="big">Bon retour ! 👋</div><div class="muted">Hope Paris was wonderful.</div></div>`;
   }
@@ -262,6 +285,7 @@ function renderPlan() {
       <div class="spread"><div><div class="tag">Day ${i + 1} · ${dayLabel(d.date)}</div><h3>${esc(d.title)}</h3></div>
       <span class="pill">🌇 ${fmtTime(sunTimes(d.date).set)}</span></div>
       ${timelineHTML(d, now)}
+      ${d.alt ? altHTML(d.alt) : ""}
     </div>`).join("");
   const today = $(`#day-${now.date}`);
   if (today) today.scrollIntoView({ block: "start" });
@@ -279,35 +303,78 @@ async function renderDocs() {
     }
   } catch {}
   view.innerHTML = `
-    <div class="spread"><h1>Documents</h1><div class="row"><label class="btn ghost" style="margin:0;color:inherit">📦 Bulk import<input type="file" id="bulk-file" accept=".zip,application/zip,application/pdf,image/*" multiple hidden></label><button class="btn gold" id="add-btn">＋ Add</button></div></div>
+    <h1>Documents</h1><div class="row" style="margin-bottom:8px">${SEL.on ? "" : `<button class="btn gold" id="add-btn">＋ Add</button><label class="btn ghost" style="margin:0;color:inherit">📦 Bulk import<input type="file" id="bulk-file" accept=".zip,application/zip,application/pdf,image/*" multiple hidden></label>`}${DOCS.length ? `<button class="btn ghost" id="sel-btn">${SEL.on ? "✕ Done" : "☑️ Select"}</button>` : ""}</div>
     <p class="muted small">Stored only on this phone (offline). Never uploaded – the GitHub page has no access to them. ${est}</p>
     ${groups.length ? groups.map((g) => `
-      <h2>${g.c.icon} ${esc(g.c.label)}</h2>
+      <div class="spread"><h2>${g.c.icon} ${esc(g.c.label)}</h2>${SEL.on ? `<button class="btn small ghost" data-selcat="${g.c.id}">${g.list.every((d) => SEL.ids.has(d.id)) ? "Clear" : "All"}</button>` : ""}</div>
       ${g.list.map((d) => `
-        <div class="card doc">
+        <div class="card doc ${SEL.on ? "selectable" : ""} ${SEL.ids.has(d.id) ? "picked" : ""}" ${SEL.on ? `data-pick="${d.id}"` : ""}>
+          ${SEL.on ? `<input type="checkbox" class="pick" ${SEL.ids.has(d.id) ? "checked" : ""} tabindex="-1" aria-label="Select">` : ""}
           <div class="doc-thumb" data-open="${d.id}">${d.type.startsWith("image/") ? `<img alt="" data-thumb="${d.id}">` : "📄"}</div>
           <div class="doc-main" data-open="${d.id}">
             <div class="doc-name">${esc(d.label || d.name)}</div>
             <div class="muted small">${esc(d.name)} · ${(d.size / 1024).toFixed(0)} KB</div>
           </div>
-          <button class="btn small ghost" data-del="${d.id}" aria-label="Delete">🗑️</button>
+          ${SEL.on ? "" : `<button class="btn small ghost" data-share="${d.id}" aria-label="Share">📤</button>
+          <button class="btn small ghost" data-del="${d.id}" aria-label="Delete">🗑️</button>`}
         </div>`).join("")}`).join("")
     : `<div class="card empty">No documents yet.<br><b>📦 Bulk import</b> a .zip prepared on your laptop (one folder per category: visa, passport, flight, hotel, eiffel, cruise, louvre, arc, notredame, insurance, esim) – or tap <b>＋ Add</b> for single files.</div>`}
-    <h2>Backup</h2>
+    ${SEL.on ? "" : `<h2>Backup</h2>
     <div class="card">
       <p class="small muted">Export everything to one file (save it to your phone storage) – handy if you ever reinstall the browser.</p>
       <div class="row"><button class="btn ghost" id="export-btn">⬇️ Export backup</button>
       <label class="btn ghost" style="margin:0;color:inherit">⬆️ Import backup<input type="file" id="import-file" accept="application/json,.json" hidden></label></div>
-    </div>`;
+    </div>`}`;
+  renderSelBar();
   // thumbnails
   view.querySelectorAll("img[data-thumb]").forEach((img) => {
     const d = DOCS.find((x) => x.id === img.dataset.thumb);
     if (d) { img.src = URL.createObjectURL(d.blob); img.onload = () => URL.revokeObjectURL(img.src); }
   });
+  if ($("#sel-btn")) $("#sel-btn").onclick = () => { SEL.on = !SEL.on; SEL.ids.clear(); renderDocs(); };
+  if (SEL.on) return;
   $("#add-btn").onclick = openAddDoc;
   $("#bulk-file").onchange = (e) => bulkImport(e.target.files);
   $("#export-btn").onclick = exportBackup;
   $("#import-file").onchange = (e) => importBackup(e.target.files[0]);
+}
+
+/* ---------- Multi-select (Docs) ---------- */
+const SEL = { on: false, ids: new Set() };
+function renderSelBar() {
+  let bar = $("#selbar");
+  const show = SEL.on && (location.hash || "#today") === "#docs";
+  if (!show) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement("div"); bar.id = "selbar"; bar.className = "selbar"; document.body.appendChild(bar); }
+  const n = SEL.ids.size;
+  bar.innerHTML = `<span><b>${n}</b> selected</span>
+    <button class="btn small ghost" id="sel-all">${n === DOCS.length ? "None" : "All"}</button>
+    <button class="btn small gold" id="sel-share" ${n ? "" : "disabled"}>📤 Share</button>
+    <button class="btn small danger" id="sel-del" ${n ? "" : "disabled"}>🗑️</button>`;
+  $("#sel-all").onclick = () => { if (SEL.ids.size === DOCS.length) SEL.ids.clear(); else DOCS.forEach((d) => SEL.ids.add(d.id)); renderDocs(); };
+  $("#sel-share").onclick = () => shareMany([...SEL.ids]);
+  $("#sel-del").onclick = async () => {
+    const ids = [...SEL.ids];
+    if (!ids.length || !confirm(`Delete ${ids.length} document${ids.length > 1 ? "s" : ""} from this phone? This can't be undone (unless you have a backup).`)) return;
+    for (const id of ids) await DB.del(id);
+    SEL.ids.clear(); SEL.on = false; toast(`Deleted ${ids.length}`); route();
+  };
+}
+async function shareMany(ids) {
+  const docs = ids.map((id) => DOCS.find((d) => d.id === id)).filter(Boolean);
+  if (!docs.length) return;
+  const files = docs.map((d) => new File([d.blob], d.name, { type: d.type }));
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files, title: `${files.length} documents` }); }
+    catch (e) { if (e.name !== "AbortError") toast("Couldn't share: " + e.message, 3500); }
+    return;
+  }
+  // Fallback: save each file
+  docs.forEach((d, i) => setTimeout(() => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(d.blob); a.download = d.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, i * 300));
+  toast("Sharing several files isn't supported here – files saved instead", 3500);
 }
 
 function openAddDoc() {
@@ -381,7 +448,7 @@ async function unzip(file) {
     const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
     const local = dv.getUint32(p + 42, true);
     const nameBytes = buf.subarray(p + 46, p + 46 + nlen);
-    const name = (flags & 0x800) ? dec.decode(nameBytes) : dec.decode(nameBytes); // UTF-8 or ASCII
+    const name = dec.decode(nameBytes).replace(/\\/g, "/"); // PowerShell zips use backslashes
     p += 46 + nlen + xlen + clen;
     if (name.endsWith("/") || name.includes("__MACOSX") || name.split("/").pop().startsWith(".")) continue;
     const lstart = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
@@ -442,6 +509,22 @@ function loadPdfJs() {
   return pdfjsReady;
 }
 
+async function shareDoc(dOrId) {
+  const d = typeof dOrId === "string" ? (DOCS.find((x) => x.id === dOrId) || (await DB.get(dOrId))) : dOrId;
+  if (!d) return;
+  const file = new File([d.blob], d.name, { type: d.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: d.label || d.name }); }
+    catch (e) { if (e.name !== "AbortError") toast("Couldn't share: " + e.message); }
+    return;
+  }
+  // Fallback (desktop browsers etc.): save the file so it can be sent from there.
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(d.blob); a.download = d.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast("Sharing not supported here – file saved instead");
+}
+
 async function openDoc(id) {
   const d = DOCS.find((x) => x.id === id) || (await DB.get(id));
   if (!d) return;
@@ -450,9 +533,8 @@ async function openDoc(id) {
   $("#viewer-title").textContent = d.label || d.name;
   body.innerHTML = '<p class="muted">Loading…</p>';
   const shareBtn = $("#viewer-share");
-  const file = new File([d.blob], d.name, { type: d.type });
-  shareBtn.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
-  shareBtn.onclick = () => navigator.share({ files: [file], title: d.name }).catch(() => {});
+  shareBtn.hidden = false;
+  shareBtn.onclick = () => shareDoc(d);
   dlg.showModal();
   if (d.type.startsWith("image/")) {
     const url = URL.createObjectURL(d.blob);
@@ -585,6 +667,58 @@ async function renderMore() {
       <a class="btn small ghost" href="mailto:${TRIP.home.email}">✉️ Email</a>${mapLinks("home")}</div>
     </div>
 
+    <h2>🛒 Food shopping</h2>
+    <div class="card small">
+      <p><b>🧀 Halal check on cheese labels</b> (ingredients / "ingrédients"):</p>
+      <ul class="guide-tips" style="color:inherit;font-size:14px">
+        <li>✅ <b>coagulant microbien</b>, <b>enzyme coagulante d'origine microbienne</b>, <b>présure végétale</b> → microbial / vegetable</li>
+        <li>⚠️ <b>présure</b> alone → animal rennet</li>
+        <li>✅ Usually rennet-free: <b>mascarpone</b>, <b>brousse</b>, many <b>fromage frais</b> / <b>chèvre frais</b> (check the label)</li>
+        <li>Aged AOP cheeses (Comté, Beaufort, Roquefort, Cantal) are made with calf rennet</li>
+        <li>No need to ask: kosher shops (K Market, Kasher Shop – 16e/17e, closed Fri pm & Sat) or Turkish grocers (Faubourg-Saint-Denis) with a halal logo</li>
+      </ul>
+      <p><b>🍞 Wholegrain bread words</b></p>
+      <ul class="guide-tips" style="color:inherit;font-size:14px">
+        <li><b>Pain complet</b> = wholewheat · <b>pain intégral</b> = 100% whole grain</li>
+        <li><b>Pain de seigle</b> = rye (≥65% rye) – not "au seigle" (only 10%)</li>
+        <li>Higher flour "T" = more whole: T150 whole, T80 semi (Poilâne), T55/65 white</li>
+        <li>Say: <i>"Vous avez du pain complet au levain ? Tranché, s'il vous plaît."</i></li>
+      </ul>
+      <p><b>Shops near the apartment</b></p>
+      ${SHOPS.map((x) => `<div class="spread" style="padding:6px 0;border-bottom:1px dashed var(--line)"><div><b>${esc(x.name)}</b><div class="muted small">${esc(x.note)}</div></div><a class="btn small ghost" href="geo:0,0?q=${encodeURIComponent(x.q)}">📍</a></div>`).join("")}
+    </div>
+
+    <h2>🎁 Surprises & hidden gems</h2>
+    <div class="card small">
+      ${((x) => `${x.map((g) => `<div class="spread" style="padding:7px 0;border-bottom:1px dashed var(--line);align-items:flex-start"><div><b>${esc(g.name)}</b><div class="muted small">${esc(g.note)}</div></div><a class="btn small ghost" style="flex:none" href="geo:0,0?q=${encodeURIComponent(g.q)}">📍</a></div>`).join("")}`)(GEMS)}
+      <p style="margin-top:10px"><b>☕ Hot chocolate for kids</b></p>
+      <ul class="guide-tips" style="color:inherit;font-size:14px">${COCOA_TIPS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    </div>
+
+    <h2>🧸 Toy shops</h2>
+    <div class="card small">${TOYS.map((g) => `<div class="spread" style="padding:7px 0;border-bottom:1px dashed var(--line);align-items:flex-start"><div><b>${esc(g.name)}</b><div class="muted small">${esc(g.note)}</div></div><a class="btn small ghost" style="flex:none" href="geo:0,0?q=${encodeURIComponent(g.q)}">📍</a></div>`).join("")}</div>
+
+    <div class="card small"><b>🧱 Lego-like / German & French brands</b><ul style="margin:6px 0 0;padding-left:18px">${TOY_TIPS.map((t)=>`<li>${esc(t)}</li>`).join("")}</ul></div>
+
+    <h2>🎁 Souvenirs</h2>
+    <div class="card small">${SOUVENIRS.map((g) => `<div class="spread" style="padding:7px 0;border-bottom:1px dashed var(--line);align-items:flex-start"><div><b>${esc(g.name)}</b><div class="muted small">${esc(g.note)}</div></div>${g.q ? `<a class="btn small ghost" style="flex:none" href="geo:0,0?q=${encodeURIComponent(g.q)}">📍</a>` : ""}</div>`).join("")}
+      <b style="display:block;margin-top:10px">Fair prices</b>
+      <table style="width:100%;margin-top:4px">${SOUVENIR_PRICES.map(([k,v])=>`<tr><td>${esc(k)}</td><td style="text-align:right">${esc(v)}</td></tr>`).join("")}</table>
+    </div>
+
+    <h2>🧴 Skincare (French pharmacy creams)</h2>
+    <div class="card small">
+      <p class="muted">La Roche-Posay, Avène, Bioderma, Nuxe, Caudalie – much cheaper than at home. Spend €100+ in one shop → ask for the <b>détaxe</b> form (bring passport).</p>
+      ${((x) => `${x.map((g) => `<div class="spread" style="padding:7px 0;border-bottom:1px dashed var(--line);align-items:flex-start"><div><b>${esc(g.name)}</b><div class="muted small">${esc(g.note)}</div></div><a class="btn small ghost" style="flex:none" href="geo:0,0?q=${encodeURIComponent(g.q)}">📍</a></div>`).join("")}`)(SKINCARE)}
+    </div>
+
+    <h2>💊 Pharmacies & hospitals</h2>
+    <div class="card small">
+      <p class="muted">Pharmacy = green cross. Emergency: call <b>15</b> (medical) or <b>112</b>. Sunday / night pharmacy on duty: <b>monpharmacien-idf.fr</b> or call <b>3237</b>.</p>
+      ${HEALTH.map((x) => `<div class="spread" style="padding:7px 0;border-bottom:1px dashed var(--line);align-items:flex-start"><div><b>${esc(x.name)}</b><div class="muted small">${esc(x.note)}</div></div>
+        <div class="row" style="flex:none;gap:6px">${x.tel ? `<a class="btn small ghost" href="tel:${x.tel}">📞</a>` : ""}<a class="btn small ghost" href="geo:0,0?q=${encodeURIComponent(x.q)}">📍</a></div></div>`).join("")}
+    </div>
+
     <h2>🆘 Emergency</h2>
     <div class="card">
       ${EMERGENCY.map((e) => `<div class="spread" style="padding:6px 0"><span>${esc(e.label)}</span><a class="btn small danger" href="tel:${e.number}">📞 ${e.number}</a></div>`).join("")}
@@ -594,16 +728,30 @@ async function renderMore() {
       <div class="muted small">Pharmacies: green cross sign. Lost passport → police report (commissariat), then the embassy.</div>
     </div>
 
-    <h2>🍽️ Food</h2>
-    <div class="card">${FOOD.map((f) => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><b>${esc(f.name)}</b><div class="muted small">${esc(f.note)}</div>
-      <div class="tl-actions">${f.place ? mapLinks(f.place) : `<a class="btn small ghost" href="geo:0,0?q=${encodeURIComponent(f.q)}">📍 Map</a>`}</div></div>`).join("")}
-      <div class="muted small" style="margin-top:6px">Halal check: look for an AVS / Achahada certificate at the door.</div></div>
-
-    <h2>🚇 Getting around</h2>
+    <h2>🚇 Metro tickets</h2>
     <div class="card small">
-      <p><b>Navigo Easy</b> – €2 card per person at any metro machine, no ID. Load a number of tickets (metro ~€2.55, bus ~€2.05; reduced fare ages 4–9). Adult and child tickets can't share a card.</p>
-      <p><b>5 people + luggage</b> → book <b>Uber Van</b> or <b>G7 Van</b>; normal taxis take 4.</p>
-      <p><b>Home stations:</b> École Militaire / La Tour-Maubourg (line 8).</p>
+      <p><b>Rule:</b> every person needs their <b>own Navigo Easy card</b> (€2) and taps it at the gate – one card can't be used for two people. Each card is <b>loaded separately</b>, and a card holds either full-fare or child tickets, never both.</p>
+      <table class="fare"><tr><th>Card</th><th>Load</th><th>Cost</th></tr>
+        <tr><td>Dad · Mum · 12-yr-old (3 cards)</td><td>6 × full metro ticket</td><td>3 × (€2 + €15.30)</td></tr>
+        <tr><td>9-yr-old · 5-yr-old (2 cards)</td><td>6 × child metro ticket</td><td>2 × (€2 + €7.80)</td></tr>
+        <tr><td colspan="2"><b>Total for the family</b></td><td><b>≈ €71.50</b></td></tr></table>
+      <p>Metro ticket €2.55 full / €1.30 child (4–9). Bus/tram is a different ticket (€2.05 / €1.05) – only buy if you'll use buses. Funicular = metro ticket.</p>
+      <p><b>At the machine (École Militaire, Wed):</b> 1) choose English → 2) buy a Navigo Easy card (or get them at the ticket desk if staffed – easier for 5) → 3) put a card on the reader → <i>Load / Recharger</i> → <i>Ticket Métro-Train-RER</i> → full or <b>reduced</b> → quantity 6 → pay by card → 4) take the card off, <b>repeat for the next card</b>.</p>
+      <p><b>Tip:</b> mark the two child cards (sticker or marker) so they don't get mixed up, and keep the kids' passport photos in Docs in case an inspector asks about the child fare. Top up any card at any machine later.</p>
+      <p><b>📱 Your Pixel (GrapheneOS):</b> phone tickets aren't supported on Pixel phones → use the cards.<br>
+      <b>📱 Wife's iPhone:</b> Wallet → <b>＋</b> → Transit card → <b>Navigo</b> → buy with Apple Pay (her trips only) – then she doesn't need a plastic card.</p>
+      <p><b>5 people + luggage</b> → <b>Uber Van</b> or <b>G7 Van</b>; normal taxis take 4. <b>Home stations:</b> École Militaire / La Tour-Maubourg (line 8).</p>
+    </div>
+
+    <h2>📱 Useful apps</h2>
+    <div class="card">
+      ${APPS.map((x, i) => `<div class="spread" style="padding:8px 0;border-bottom:1px dashed var(--line);align-items:flex-start">
+        <div><b>${i + 1}. ${esc(x.name)}</b><div class="muted small">${esc(x.why)}</div></div>
+        <div class="row" style="flex:none;gap:6px">
+          <a class="btn small ghost" href="https://play.google.com/store/search?q=${encodeURIComponent(x.q)}&c=apps" target="_blank" rel="noopener" title="Android">▶ Play</a>
+          <a class="btn small ghost" href="https://apps.apple.com/search?term=${encodeURIComponent(x.q)}" target="_blank" rel="noopener" title="iPhone"> iPhone</a>
+        </div></div>`).join("")}
+      <div class="muted small" style="margin-top:6px">Install & sign in at home on Wi-Fi. On GrapheneOS, Uber / G7 work best with sandboxed Google Play installed.</div>
     </div>
 
     <h2>🗣️ French phrases</h2>
@@ -669,12 +817,32 @@ async function route() {
   await fn(true);
   view.focus({ preventScroll: true });
 }
-window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
+window.addEventListener("hashchange", () => { SEL.on = false; SEL.ids.clear(); renderSelBar(); window.scrollTo(0, 0); route(); });
 
 view.addEventListener("click", async (e) => {
+  const pick = SEL.on && e.target.closest("[data-pick]");
+  const selcat = e.target.closest("[data-selcat]");
+  if (selcat) {
+    const list = docsFor(selcat.dataset.selcat);
+    const all = list.every((d) => SEL.ids.has(d.id));
+    list.forEach((d) => (all ? SEL.ids.delete(d.id) : SEL.ids.add(d.id)));
+    return renderDocs();
+  }
+  if (pick) {
+    e.preventDefault();
+    const id = pick.dataset.pick;
+    SEL.ids.has(id) ? SEL.ids.delete(id) : SEL.ids.add(id);
+    pick.classList.toggle("picked", SEL.ids.has(id));
+    const cb = pick.querySelector(".pick"); if (cb) cb.checked = SEL.ids.has(id);
+    const h = [...view.querySelectorAll("[data-selcat]")];
+    h.forEach((b) => (b.textContent = docsFor(b.dataset.selcat).every((d) => SEL.ids.has(d.id)) ? "Clear" : "All"));
+    return renderSelBar();
+  }
   const open = e.target.closest("[data-open]");
   const openCatBtn = e.target.closest("[data-open-cat]");
   const del = e.target.closest("[data-del]");
+  const share = e.target.closest("[data-share]");
+  if (share) return shareDoc(share.dataset.share);
   if (open) openDoc(open.dataset.open);
   else if (openCatBtn) openCat(openCatBtn.dataset.openCat);
   else if (del) {
